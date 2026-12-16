@@ -1,0 +1,116 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Assets · TEC IT Manager</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#bb005c">
+<link rel="icon" href="icon-192.png"><link rel="stylesheet" href="common.css"></head><body>
+<main class="wrap">
+  <div class="bar"><h1 style="margin:0;margin-right:auto">Assets <span class="muted small" id="count"></span></h1>
+    <span id="adminTools" hidden><button class="btn sm" id="addBtn">＋ Add asset</button> <button class="btn sm sec" id="impBtn">⬆ Import Excel</button> <button class="btn sm sec" id="tplBtn">Template</button></span>
+    <button class="btn sm sec" id="expBtn">⬇ Export</button></div>
+  <div class="bar">
+    <input type="search" id="q" placeholder="Search code, name, brand, serial, location…" autocomplete="off">
+    <select id="fCat"><option value="">All categories</option></select>
+    <select id="fLoc"><option value="">All locations</option></select>
+    <select id="fSt"><option value="">All status</option><option value="working">Working</option><option value="not_working">Not working</option><option value="under_service">Under service</option><option value="scrapped">Scrapped</option></select>
+  </div>
+  <div class="tw"><table><thead><tr><th>Code</th><th>Item</th><th>Location</th><th>Status</th><th>Updated</th></tr></thead><tbody id="tb"></tbody></table></div>
+  <div class="row"><button class="btn sec" id="more" hidden>Show more</button></div>
+  <input type="file" id="file" accept=".xlsx,.xls,.csv" hidden>
+  <div id="importMsg"></div>
+</main>
+<div class="modal" id="modal" hidden><div class="box" id="box"></div></div>
+<script src="supabase-config.js"></script><script src="api.js"></script><script src="auth.js" data-role="staff"></script><script src="common.js"></script><script src="status.js"></script>
+<script>
+const { $, esc } = IT; IT.nav('assets');
+const admin = IT_AUTH.role() === 'admin'; $('adminTools').hidden = !admin;
+const P = new URLSearchParams(location.search);
+let rows = [], shown = 150;
+const hay = a => (a.code + ' ' + [a.name, a.brand, a.model, a.serial_no, a.location, a.department, a.category, a.status_note].join(' ')).toLowerCase();
+
+function fill(sel, vals, keep) { const cur = sel.value || keep || ''; sel.innerHTML = sel.options[0].outerHTML + vals.map(v => '<option>' + esc(v) + '</option>').join(''); sel.value = cur; }
+function filtered() {
+  const q = $('q').value.trim().toLowerCase(), c = $('fCat').value, l = $('fLoc').value, s = $('fSt').value;
+  return rows.filter(a => (!c || a.category === c) && (!l || a.location === l) && (!s || a.status === s) && (!q || hay(a).includes(q)));
+}
+function draw() {
+  const f = filtered(); $('count').textContent = '(' + f.length + (f.length !== rows.length ? ' of ' + rows.length : '') + ')';
+  $('tb').innerHTML = f.slice(0, shown).map(a => '<tr class="click" data-c="' + esc(a.code) + '"><td class="mono"><b>' + esc(a.code) + '</b></td><td>' + esc(a.name || [a.brand, a.model].filter(Boolean).join(' ') || '—') + '<div class="muted small">' + esc([a.category, a.brand, a.model].filter(Boolean).join(' · ')) + '</div></td><td>' + esc(a.location || '—') + '<div class="muted small">' + esc(a.department || '') + '</div></td><td>' + IT.badge(a.status) + (a.status !== 'working' && a.status_note ? '<div class="muted small">' + esc(a.status_note) + '</div>' : '') + '</td><td class="small muted">' + IT.fmt(a.status_at) + '</td></tr>').join('') || '<tr><td colspan="5" class="muted">No assets match. ' + (admin ? 'Use Import Excel or Add asset.' : '') + '</td></tr>';
+  $('more').hidden = f.length <= shown;
+}
+function setRows(r) { rows = r; fill($('fCat'), IT.uniq(r, 'category'), P.get('cat')); fill($('fLoc'), IT.uniq(r, 'location'), P.get('loc')); draw(); }
+['q', 'fCat', 'fLoc', 'fSt'].forEach(id => $(id).addEventListener(id === 'q' ? 'input' : 'change', () => { shown = 150; draw(); }));
+$('more').onclick = () => { shown += 300; draw(); };
+$('q').value = P.get('q') || ''; $('fSt').value = P.get('status') || '';
+$('tb').onclick = e => { const tr = e.target.closest('tr[data-c]'); if (tr) openAsset(tr.dataset.c); };
+
+/* ---------- detail / edit modal ---------- */
+const FIELDS = [['code', 'Asset code *', 'full'], ['category', 'Category', ''], ['name', 'Name', ''], ['brand', 'Brand', ''], ['model', 'Model', ''], ['serial_no', 'Serial no.', ''], ['location', 'Location (lab / room)', ''], ['department', 'Department', ''], ['purchase_date', 'Purchase date', 'date'], ['warranty_until', 'Warranty until', 'date'], ['cost', 'Cost (₹)', ''], ['vendor', 'Vendor', ''], ['remarks', 'Remarks', 'full']];
+function close() { $('modal').hidden = true; $('box').innerHTML = ''; }
+$('modal').addEventListener('mousedown', e => { if (e.target === $('modal')) close(); });
+addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+
+async function openAsset(code) {
+  const a = rows.find(x => x.code === code); if (!a) return;
+  $('modal').hidden = false;
+  $('box').innerHTML = '<h2 class="mono">' + esc(a.code) + ' ' + IT.badge(a.status) + '</h2>' +
+    (a.status !== 'working' ? '<div class="msg err">' + esc(a.status_note || 'Problem reported') + ' <span class="small">· ' + IT.fmt(a.status_at) + '</span></div>' : '') +
+    '<div id="sp"></div><h2 style="margin-top:16px">Details</h2><div class="form2" id="form"></div>' +
+    '<div class="row"><a class="btn sec" href="labels?c=' + encodeURIComponent(a.code) + '" target="_blank">QR label</a>' + (admin ? '<button class="btn" id="save">Save changes</button><button class="btn sec" id="del" style="color:var(--bad)">Delete</button>' : '') + '<button class="btn sec" id="x" style="margin-left:auto">Close</button></div><div id="fm"></div>' +
+    '<h2 style="margin-top:16px">History</h2><div id="hist" class="small muted">Loading…</div>';
+  $('form').innerHTML = FIELDS.map(f => '<div class="' + (f[2] === 'full' ? 'full' : '') + '"><label>' + f[1] + '</label><input data-k="' + f[0] + '" type="' + (f[2] === 'date' ? 'date' : 'text') + '" value="' + esc(a[f[0]] == null ? '' : a[f[0]]) + '"' + (admin ? '' : ' disabled') + '></div>').join('');
+  $('x').onclick = close;
+  IT.statusPanel($('sp'), a, 'web', () => { openAsset(code); draw(); IT.toast('Status updated'); });
+  IT_API({ action: 'events', code }).then(r => { const h = $('hist'); if (h) h.innerHTML = r.ok && r.events.length ? '<table><tbody>' + r.events.map(e => '<tr><td>' + IT.badge(e.to_status) + '<div class="muted small">' + esc(e.note || '') + '</div></td><td class="small muted" style="text-align:right">' + esc(e.by_name || '') + ' · ' + esc(e.via || '') + '<br>' + IT.fmt(e.at) + '</td></tr>').join('') + '</tbody></table>' : 'No history yet.'; });
+  if (admin) {
+    $('save').onclick = () => saveAsset(code, false);
+    $('del').onclick = async () => { if (!confirm('Delete ' + code + ' and its history permanently?')) return; const r = await IT_API({ action: 'deleteAsset', code }); if (!r.ok) return IT.toast(r.message, 3500); IT.setCache(rows.filter(x => x.code !== code)); setRows(IT.cached()); close(); IT.toast('Deleted'); };
+  }
+}
+async function saveAsset(orig, isNew) {
+  const asset = {}; $('form').querySelectorAll('input[data-k]').forEach(i => asset[i.dataset.k] = i.value.trim());
+  if (!asset.code) { $('fm').innerHTML = '<div class="msg err">Asset code is required.</div>'; return; }
+  $('save').disabled = true;
+  const r = await IT_API({ action: 'saveAsset', asset, originalCode: isNew ? '' : orig });
+  $('save').disabled = false;
+  if (!r.ok) { $('fm').innerHTML = '<div class="msg err">' + esc(r.message) + '</div>'; return; }
+  close(); IT.toast('Saved'); const all = await IT.loadAssets(); setRows(all);
+}
+$('addBtn').onclick = () => {
+  $('modal').hidden = false;
+  $('box').innerHTML = '<h2>Add asset</h2><div class="form2" id="form"></div><div class="row"><button class="btn" id="save">Add</button><button class="btn sec" id="x">Cancel</button></div><div id="fm"></div>';
+  $('form').innerHTML = FIELDS.map(f => '<div class="' + (f[2] === 'full' ? 'full' : '') + '"><label>' + f[1] + '</label><input data-k="' + f[0] + '" type="' + (f[2] === 'date' ? 'date' : 'text') + '"' + (f[0] === 'category' ? ' list="cats" value="Computer"' : '') + (f[0] === 'location' ? ' list="locs"' : '') + '></div>').join('') +
+    '<datalist id="cats">' + IT.uniq(rows, 'category').map(v => '<option>' + esc(v) + '</option>').join('') + '</datalist><datalist id="locs">' + IT.uniq(rows, 'location').map(v => '<option>' + esc(v) + '</option>').join('') + '</datalist>';
+  $('x').onclick = close; $('save').onclick = () => saveAsset('', true);
+};
+
+/* ---------- Excel: template, import, export (SheetJS loaded only when needed) ---------- */
+const COLS = ['Asset Code', 'Category', 'Name', 'Brand', 'Model', 'Serial No', 'Location', 'Department', 'Status', 'Purchase Date', 'Cost', 'Warranty Until', 'Vendor', 'Remarks'];
+const KEYS = ['code', 'category', 'name', 'brand', 'model', 'serial_no', 'location', 'department', 'status', 'purchase_date', 'cost', 'warranty_until', 'vendor', 'remarks'];
+const ALIAS = { code: 'code assetcode assetid id tag barcode assettag', category: 'category type assettype item', name: 'name assetname itemname description', brand: 'brand make manufacturer', model: 'model modelno modelnumber', serial_no: 'serialno serial serialnumber', location: 'location lab labname room labroom place', department: 'department dept', status: 'status condition', purchase_date: 'purchasedate dateofpurchase purchasedon', cost: 'cost price amount purchasecost', warranty_until: 'warrantyuntil warranty warrantyexpiry warrantyupto', vendor: 'vendor supplier', remarks: 'remarks remark notes' };
+const MAP = {}; Object.entries(ALIAS).forEach(([k, v]) => v.split(' ').forEach(x => MAP[x] = k));
+let xl = null;
+const loadXL = () => xl || (xl = new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.mini.min.js'; s.onload = () => ok(window.XLSX); s.onerror = () => no(new Error('Could not load Excel library (check internet).')); document.head.appendChild(s); }));
+const iso = v => { if (v == null || v === '') return ''; if (v instanceof Date) return isNaN(v) ? '' : new Date(v.getTime() - v.getTimezoneOffset() * 60000).toISOString().slice(0, 10); const s = String(v).trim(); let m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/); if (m) return m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0'); return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : ''; };
+
+$('tplBtn').onclick = async () => { const X = await loadXL(); const ws = X.utils.aoa_to_sheet([COLS, ['CSE-PC-001', 'Computer', 'Lab PC 1', 'Dell', 'OptiPlex 3080', 'SN12345', 'CSE Lab 1', 'CSE', 'working', '2024-06-15', 45000, '2027-06-15', 'ABC Traders', ''], ['', 'Printer', '', 'HP', 'LaserJet 1020', '', 'Staff Room', 'CSE', 'working', '', '', '', '', 'Leave code empty to auto-generate (PR-0001)']]); ws['!cols'] = COLS.map(() => ({ wch: 16 })); const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Assets'); X.writeFile(wb, 'it-asset-import-template.xlsx'); };
+$('expBtn').onclick = async () => { const X = await loadXL(); const f = filtered(); const ws = X.utils.aoa_to_sheet([COLS].concat(f.map(a => KEYS.map(k => a[k] == null ? '' : a[k])))); const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Assets'); X.writeFile(wb, 'it-assets-' + new Date().toISOString().slice(0, 10) + '.xlsx'); };
+$('impBtn').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return; const msg = $('importMsg');
+  try {
+    const X = await loadXL(); const wb = X.read(await f.arrayBuffer(), { cellDates: true }); const ws = wb.Sheets[wb.SheetNames[0]];
+    const raw = X.utils.sheet_to_json(ws, { defval: '', raw: true });
+    const out = raw.map(r => { const o = {}; Object.keys(r).forEach(h => { const k = MAP[String(h).toLowerCase().replace(/[^a-z0-9]/g, '')]; if (k && o[k] == null) o[k] = r[h]; }); ['purchase_date', 'warranty_until'].forEach(k => { if (k in o) o[k] = iso(o[k]); }); return o; }).filter(o => Object.values(o).some(v => String(v).trim()));
+    if (!out.length) { msg.innerHTML = '<div class="msg err">No rows found. Use the Template button for the right columns.</div>'; return; }
+    if (!confirm('Import ' + out.length + ' rows? Rows with an existing code will be updated.')) return;
+    let saved = 0, dup = 0;
+    for (let i = 0; i < out.length; i += 500) {
+      msg.innerHTML = '<div class="msg info">Importing ' + Math.min(i + 500, out.length) + ' / ' + out.length + '…</div>';
+      const r = await IT_API({ action: 'importAssets', rows: out.slice(i, i + 500) });
+      if (!r.ok) { msg.innerHTML = '<div class="msg err">Stopped after ' + saved + ' rows: ' + esc(r.message) + '</div>'; return; }
+      saved += r.saved; dup += r.skippedDuplicates;
+    }
+    msg.innerHTML = '<div class="msg ok">Imported ' + saved + ' assets' + (dup ? ' (' + dup + ' duplicate codes in the file skipped)' : '') + '.</div>';
+    setRows(await IT.loadAssets());
+  } catch (err) { msg.innerHTML = '<div class="msg err">' + esc(err.message) + '</div>'; }
+};
+if (IT_AUTH.ok()) IT.loadAssets(setRows).then(() => { if (P.get('q') && filtered().length === 1) openAsset(filtered()[0].code); });
+</script></body></html>

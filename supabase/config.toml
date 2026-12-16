@@ -1,0 +1,2 @@
+[functions.it-api]
+verify_jwt = false

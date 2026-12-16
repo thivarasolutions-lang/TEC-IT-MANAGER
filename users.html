@@ -1,0 +1,33 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Users · TEC IT Manager</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="icon-192.png"><link rel="stylesheet" href="common.css"></head><body>
+<main class="wrap" style="max-width:760px">
+  <h1>Users</h1>
+  <section class="card"><h2>Add a login</h2>
+    <div class="form2"><div><label>Username</label><input id="un" autocapitalize="none" placeholder="e.g. murugan"></div><div><label>Display name</label><input id="dn" placeholder="e.g. Murugan (Lab assistant)"></div>
+    <div><label>Password (min 6)</label><input id="pw" type="text" autocomplete="off"></div>
+    <div><label>Role</label><select id="rl"><option value="staff">Staff - scan, set status, view</option><option value="admin">Admin - everything</option></select></div></div>
+    <div class="row"><button class="btn" id="add">Create user</button></div><div id="m"></div></section>
+  <section class="card"><h2>All users</h2><div class="tw"><table><thead><tr><th>User</th><th>Role</th><th>Last login</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
+  <p class="small muted">Disabling or changing a password logs that user out everywhere within ~30 seconds. Five wrong passwords lock an account for 10 minutes.</p></section>
+</main>
+<script src="supabase-config.js"></script><script src="api.js"></script><script src="auth.js" data-role="admin"></script><script src="common.js"></script>
+<script>
+const { $, esc } = IT; IT.nav('users'); let users = [];
+async function load() {
+  const r = await IT_API({ action: 'listUsers' }); if (!r.ok) { $('tb').innerHTML = '<tr><td colspan="4" class="msg err">' + esc(r.message) + '</td></tr>'; return; }
+  users = r.users;
+  $('tb').innerHTML = users.map(u => '<tr><td><b>' + esc(u.username) + '</b><div class="muted small">' + esc(u.display_name) + (u.enabled ? '' : ' · <b style="color:var(--bad)">disabled</b>') + '</div></td><td>' + esc(u.role) + '</td><td class="small muted">' + IT.fmt(u.last_login_at) + '</td><td style="text-align:right;white-space:nowrap"><button class="btn sm sec" data-a="pw" data-i="' + u.id + '">Reset password</button> <button class="btn sm sec" data-a="en" data-i="' + u.id + '">' + (u.enabled ? 'Disable' : 'Enable') + '</button></td></tr>').join('') || '<tr><td colspan="4" class="muted">No personal accounts yet (shared ADMIN / STAFF passwords still work).</td></tr>';
+}
+$('add').onclick = async () => {
+  const r = await IT_API({ action: 'saveUser', user: { username: $('un').value, display_name: $('dn').value, password: $('pw').value, role: $('rl').value } });
+  $('m').innerHTML = '<div class="msg ' + (r.ok ? 'ok' : 'err') + '">' + (r.ok ? 'User created.' : esc(r.message)) + '</div>';
+  if (r.ok) { ['un', 'dn', 'pw'].forEach(i => $(i).value = ''); load(); }
+};
+$('tb').onclick = async e => {
+  const b = e.target.closest('button[data-a]'); if (!b) return; const u = users.find(x => x.id === b.dataset.i);
+  const user = { id: u.id, display_name: u.display_name, role: u.role, enabled: u.enabled };
+  if (b.dataset.a === 'pw') { const p = prompt('New password for ' + u.username + ' (min 6 characters):'); if (!p) return; user.password = p; } else user.enabled = !u.enabled;
+  const r = await IT_API({ action: 'saveUser', user }); IT.toast(r.ok ? 'Updated' : r.message, 3000); load();
+};
+if (IT_AUTH.ok()) load();
+</script></body></html>

@@ -1,0 +1,34 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>QR Labels · TEC IT Manager</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="icon-192.png"><link rel="stylesheet" href="common.css">
+<style>#sheet{display:grid;grid-template-columns:repeat(3,62mm);gap:3mm;justify-content:start}
+.lab{width:62mm;height:30mm;border:.3mm solid #222;border-radius:2mm;padding:2mm;display:flex;gap:2mm;align-items:center;background:#fff;break-inside:avoid;overflow:hidden}
+.lab .q{flex:0 0 24mm;width:24mm;height:24mm}.lab .q svg{width:100%;height:100%;display:block}
+.lab .t{min-width:0;line-height:1.2;color:#000}.lab .c{font-weight:800;font-size:11pt;font-family:ui-monospace,Consolas,monospace;word-break:break-all}
+.lab .n{font-size:7.5pt}.lab .h{font-size:6pt;letter-spacing:.04em;color:#7d0040;font-weight:800;margin-bottom:.6mm}.lab .s{font-size:6pt;margin-top:.6mm}
+@media print{@page{size:A4;margin:8mm}.wrap{margin:0;padding:0;max-width:none}#sheet{grid-template-columns:repeat(3,62mm)}}</style></head><body>
+<main class="wrap">
+  <div class="noprint">
+    <h1>QR labels <span class="muted small" id="count"></span></h1>
+    <div class="bar"><input type="search" id="q" placeholder="Search…"><select id="fCat"><option value="">All categories</option></select><select id="fLoc"><option value="">All locations</option></select>
+    <button class="btn" id="print">🖨 Print labels</button></div>
+    <p class="small muted">Each QR opens <b id="base"></b>/a?c=CODE. Phone camera → report a problem (anyone). Staff login or the <b>Scan</b> page → Not working / Under service / Enable. Print on A4 sticker sheets (3 per row, 62 × 30 mm).</p>
+  </div>
+  <div id="sheet"></div>
+</main>
+<script src="supabase-config.js"></script><script src="api.js"></script><script src="auth.js" data-role="staff"></script><script src="common.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+<script>
+const { $, esc } = IT; IT.nav('labels'); $('base').textContent = IT.siteUrl();
+const P = new URLSearchParams(location.search), one = (P.get('c') || '').toUpperCase(); let rows = [];
+function svg(text) { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ scalable: true, margin: 0 }); }
+function draw() {
+  const q = $('q').value.trim().toLowerCase(), c = $('fCat').value, l = $('fLoc').value;
+  let f = rows.filter(a => (!one || a.code === one) && (!c || a.category === c) && (!l || a.location === l) && (!q || (a.code + ' ' + (a.name || '') + ' ' + (a.location || '')).toLowerCase().includes(q)));
+  $('count').textContent = '(' + f.length + (f.length > 240 ? ', showing first 240 — filter to print the rest' : '') + ')';
+  $('sheet').innerHTML = f.slice(0, 240).map(a => '<div class="lab"><div class="q">' + svg(IT.qrLink(a.code)) + '</div><div class="t"><div class="h">THANGAVELU ENGG COLLEGE · IT</div><div class="c">' + esc(a.code) + '</div><div class="n">' + esc(a.name || [a.brand, a.model].filter(Boolean).join(' ') || a.category) + '</div><div class="s">' + esc(a.location || '') + '</div></div></div>').join('');
+}
+function setRows(r) { rows = r; ['category:fCat', 'location:fLoc'].forEach(x => { const [k, id] = x.split(':'), s = $(id), cur = s.value; s.innerHTML = s.options[0].outerHTML + IT.uniq(r, k).map(v => '<option>' + esc(v) + '</option>').join(''); s.value = cur; }); draw(); }
+['q', 'fCat', 'fLoc'].forEach(id => $(id).addEventListener(id === 'q' ? 'input' : 'change', draw));
+$('print').onclick = () => window.print();
+if (IT_AUTH.ok()) IT.loadAssets(setRows);
+</script></body></html>

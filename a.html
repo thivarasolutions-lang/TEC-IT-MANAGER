@@ -1,0 +1,31 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Asset · TEC IT Manager</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#bb005c">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="common.css"></head><body>
+<header class="top"><div class="in"><img src="icon-192.png" alt=""><b>Thangavelu Engineering College · IT</b></div></header>
+<main class="wrap" style="max-width:520px"><div id="box" class="card muted">Loading…</div></main>
+<script src="supabase-config.js"></script><script src="api.js"></script><script src="auth.js" data-role="public"></script><script src="common.js"></script><script src="status.js"></script>
+<script>
+/* Opened when someone scans the QR sticker with the normal phone camera. No login needed to REPORT a problem. */
+const { $, esc } = IT; const code = (new URLSearchParams(location.search).get('c') || '').toUpperCase(); let a = null;
+const staff = IT_AUTH.ok();
+function paint() {
+  const bad = a.status !== 'working';
+  $('box').className = 'card';
+  $('box').innerHTML = '<h1 class="mono" style="margin-bottom:4px">' + esc(a.code) + '</h1>' + IT.badge(a.status) +
+    '<p style="margin:10px 0 2px"><b>' + esc([a.category, a.brand, a.model].filter(Boolean).join(' · ')) + '</b></p><p class="muted" style="margin:0">' + esc([a.location, a.department].filter(Boolean).join(' · ')) + '</p>' +
+    (bad ? '<div class="msg ' + (a.status === 'under_service' ? 'info' : 'err') + '">' + (a.status === 'under_service' ? '🛠 Under service' : '⛔ Reported as not working') + (a.status_note ? ': ' + esc(a.status_note) : '') + '<br><span class="small">since ' + IT.fmt(a.status_at) + '</span></div>' : '') +
+    '<div id="act"></div>';
+  if (staff) { $('act').innerHTML = '<h2 style="margin-top:14px">Staff actions</h2><div id="sp"></div>'; IT.statusPanel($('sp'), a, 'scan', () => { IT.toast('Saved'); paint(); }); }
+  else if (!bad) {
+    $('act').innerHTML = '<h2 style="margin-top:14px">Report a problem</h2><label>What is wrong? *</label><textarea id="note" rows="3" maxlength="300" placeholder="e.g. System not turning on / no display / keyboard not working"></textarea><label>Your name (optional)</label><input id="who" maxlength="40"><div class="row"><button class="btn bad" id="rep">⛔ Report not working</button></div><div id="m"></div>';
+    $('rep').onclick = async () => { $('rep').disabled = true; const r = await IT_API({ action: 'publicReport', code, note: $('note').value, name: $('who').value }); if (r.ok) { a.status = 'not_working'; a.status_note = $('note').value.trim(); a.status_at = new Date().toISOString(); paint(); $('act').insertAdjacentHTML('afterbegin', '<div class="msg ok">Thank you! The IT team has been informed.</div>'); } else { $('rep').disabled = false; $('m').innerHTML = '<div class="msg err">' + esc(r.message) + '</div>'; } };
+  }
+  if (!staff) $('act').insertAdjacentHTML('beforeend', '<div class="row"><button class="btn sec sm" id="lg">IT staff login</button></div>'), $('lg').onclick = () => IT_AUTH.login();
+}
+(async () => {
+  if (!code) { $('box').textContent = 'No asset code in this link.'; return; }
+  const r = await IT_API({ action: 'publicAsset', code });
+  if (!r.ok) { $('box').innerHTML = '<div class="msg err">' + esc(r.message) + '</div>'; return; }
+  a = r.asset; paint();
+})();
+</script></body></html>

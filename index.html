@@ -1,0 +1,42 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Dashboard · TEC IT Manager</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#bb005c">
+<link rel="icon" href="icon-192.png"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="common.css"></head><body>
+<main class="wrap">
+  <h1>IT Dashboard</h1>
+  <div class="grid g5" id="stats"></div>
+  <div class="grid g2" style="margin-top:12px">
+    <section class="card"><h2>⚠ Needs attention</h2><div id="attn" class="small muted">Loading…</div></section>
+    <section class="card"><h2>🕘 Recent activity</h2><div id="recent" class="small muted">Loading…</div></section>
+  </div>
+  <div class="grid g2">
+    <section class="card"><h2>By category</h2><div id="cats"></div></section>
+    <section class="card"><h2>By location (problems first)</h2><div id="locs"></div></section>
+  </div>
+</main>
+<script src="supabase-config.js"></script><script src="api.js"></script><script src="auth.js" data-role="staff"></script><script src="common.js"></script><script src="status.js"></script>
+<script>
+const { $, esc } = IT; IT.nav('home');
+function render(rows) {
+  const n = s => rows.filter(a => a.status === s).length;
+  const S = [['Total assets', rows.length, '', ''], ['Working', n('working'), 'ok', '?status=working'], ['Not working', n('not_working'), 'bad', '?status=not_working'], ['Under service', n('under_service'), 'svc', '?status=under_service'], ['Scrapped', n('scrapped'), 'scr', '?status=scrapped']];
+  $('stats').innerHTML = S.map(s => '<a class="stat ' + s[2] + '" href="assets' + s[3] + '"><b>' + s[1] + '</b><span>' + s[0] + '</span></a>').join('');
+  const bad = rows.filter(a => a.status === 'not_working' || a.status === 'under_service').sort((a, b) => String(a.status_at).localeCompare(String(b.status_at)));
+  $('attn').innerHTML = bad.length ? '<table><tbody>' + bad.slice(0, 12).map(a => '<tr><td><a href="assets?q=' + encodeURIComponent(a.code) + '"><b>' + esc(a.code) + '</b></a><div class="muted small">' + esc(a.location || '') + ' · ' + esc(a.status_note || '') + '</div></td><td>' + IT.badge(a.status) + '<div class="muted small">' + IT.fmt(a.status_at) + '</div></td><td style="text-align:right;white-space:nowrap">' +
+    (a.status === 'not_working' ? '<button class="btn sm svc" data-c="' + esc(a.code) + '" data-s="under_service">Service</button> ' : '') + '<button class="btn sm ok" data-c="' + esc(a.code) + '" data-s="working">Enable</button></td></tr>').join('') + '</tbody></table>' + (bad.length > 12 ? '<p class="small muted">+ ' + (bad.length - 12) + ' more — open Assets.</p>' : '') : '<div class="msg ok">All systems are working 🎉</div>';
+  $('attn').querySelectorAll('button[data-c]').forEach(b => b.onclick = async () => {
+    b.disabled = true; const r = await IT_API({ action: 'setStatus', code: b.dataset.c, status: b.dataset.s, via: 'web' });
+    if (r.ok) { IT.patchCache(b.dataset.c, { status: b.dataset.s, status_note: null, status_at: new Date().toISOString() }); render(IT.cached()); recent(); } else { b.disabled = false; IT.toast(r.message, 3500); }
+  });
+  const bars = (key, limit) => {
+    const m = {}; rows.forEach(a => { const k = a[key] || '—'; (m[k] = m[k] || { t: 0, p: 0 }).t++; if (a.status === 'not_working' || a.status === 'under_service') m[k].p++; });
+    const e = Object.entries(m).sort((a, b) => b[1].p - a[1].p || b[1].t - a[1].t).slice(0, limit), max = Math.max(1, ...e.map(x => x[1].t));
+    return e.map(([k, v]) => '<div class="hrow"><a href="assets?' + (key === 'category' ? 'cat' : 'loc') + '=' + encodeURIComponent(k) + '">' + esc(k) + '</a><div><div class="hbar" style="width:' + (v.t / max * 100) + '%"></div></div><span>' + v.t + (v.p ? ' <b style="color:var(--bad)">(' + v.p + '⚠)</b>' : '') + '</span></div>').join('') || '<span class="muted">No data yet. Import your assets.</span>';
+  };
+  $('cats').innerHTML = bars('category', 10); $('locs').innerHTML = bars('location', 12);
+}
+async function recent() {
+  const r = await IT_API({ action: 'recentEvents', limit: 12 });
+  $('recent').innerHTML = r.ok && r.events.length ? '<table><tbody>' + r.events.map(e => '<tr><td><b>' + esc(e.code) + '</b> ' + IT.badge(e.to_status) + '<div class="muted small">' + esc(e.note || '') + '</div></td><td class="small muted" style="text-align:right">' + esc(e.by_name || '') + '<br>' + IT.fmt(e.at) + '</td></tr>').join('') + '</tbody></table>' : '<span class="muted">No activity yet.</span>';
+}
+if (IT_AUTH.ok()) { IT.loadAssets(render); recent(); }
+</script></body></html>
